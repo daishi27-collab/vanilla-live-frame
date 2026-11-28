@@ -12,14 +12,12 @@ const statusMessage = byId('status');
 const strength = byId('strength');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let context;
-let analyser;
-let bins;
+let trackMotion;
 let audioURL;
 let videoURL;
 let animation;
-let previousBass = 0;
-let envelope = 0;
-let beat = 0;
+let displacement = 0;
+if (reducedMotion.matches) strength.value = '0.3';
 
 // Coordinates in the 850 px reference view. The inset leaves the silhouette,
 // speaker cabinets, cables and floor untouched even at maximum displacement.
@@ -38,59 +36,99 @@ function makeMask() {
   mask.height = motion.height;
   const pen = mask.getContext('2d');
   const scale = 1672 / 850;
-  const offset = 600;
-  pen.shadowColor = '#fff';
-  pen.shadowBlur = 14;
-  pen.shadowOffsetX = offset;
   pen.beginPath();
-  for (const [x, y] of character) pen.lineTo(x * scale - offset, y * scale);
+  for (const [x, y] of character) pen.lineTo(x * scale, y * scale);
   pen.closePath();
+  pen.lineJoin = 'round';
+  pen.strokeStyle = '#fff';
+  pen.fillStyle = '#fff';
+  for (let width = 16; width >= 2; width -= 2) {
+    pen.lineWidth = width;
+    pen.globalAlpha = 0.15;
+    pen.stroke();
+  }
+  pen.globalAlpha = 1;
   pen.fill();
   return mask;
 }
 
 let mask;
+const samplesPerSecond = 50;
+
+function measureBass(buffer) {
+  // Sample at about 4 kHz and filter each channel independently so stereo
+  // phase differences cannot cancel the measured energy.
+  const stride = Math.max(1, Math.floor(buffer.sampleRate / 4000));
+  const rate = buffer.sampleRate / stride;
+  const low = 1 - Math.exp(-2 * Math.PI * 150 / rate);
+  const high = 1 - Math.exp(-2 * Math.PI * 32 / rate);
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel));
+  const upper = new Float32Array(channels.length);
+  const lower = new Float32Array(channels.length);
+  const bins = new Float32Array(Math.ceil(buffer.duration * samplesPerSecond));
+  const counts = new Uint32Array(bins.length);
+  for (let i = 0; i < buffer.length; i += stride) {
+    const bin = Math.floor(i / buffer.sampleRate * samplesPerSecond);
+    let energy = 0;
+    for (let channel = 0; channel < channels.length; channel++) {
+      const sample = channels[channel][i];
+      upper[channel] += low * (sample - upper[channel]);
+      lower[channel] += high * (sample - lower[channel]);
+      energy += (upper[channel] - lower[channel]) ** 2;
+    }
+    bins[bin] += energy / channels.length;
+    counts[bin]++;
+  }
+  let peak = 0;
+  for (let i = 0; i < bins.length; i++) {
+    bins[i] = Math.sqrt(bins[i] / (counts[i] || 1));
+    peak = Math.max(peak, bins[i]);
+  }
+  let baseline = 0;
+  let beat = 0;
+  for (let i = 0; i < bins.length; i++) {
+    const bass = Math.min(1, bins[i] / Math.max(0.001, peak * 0.7));
+    beat = Math.max(beat * 0.79, Math.max(0, bass - baseline - 0.06));
+    baseline += (bass - baseline) * 0.16;
+    bins[i] = Math.min(1, bass * 0.5 + beat * 0.85);
+  }
+  return bins;
+}
+
+async function prepareMotion(file, url) {
+  const AudioEngine = window.AudioContext || window.webkitAudioContext;
+  try {
+    context ||= new AudioEngine();
+    const bytes = await file.arrayBuffer();
+    if (url !== audioURL) return;
+    const buffer = await context.decodeAudioData(bytes);
+    if (url !== audioURL) return;
+    trackMotion = measureBass(buffer);
+    statusMessage.textContent = audio.paused ? '曲を読み込みました。再生を押してください。' : '再生中';
+  } catch {
+    if (url === audioURL) statusMessage.textContent = 'この曲の低音を解析できませんでした。音声は再生できます。';
+  }
+}
 
 function renderMotion() {
-  if (audio.paused || !analyser) return;
-  analyser.getByteFrequencyData(bins);
-  const step = context.sampleRate / analyser.fftSize;
-  const first = Math.max(1, Math.ceil(35 / step));
-  const last = Math.floor(155 / step);
-  let power = 0;
-  for (let i = first; i <= last; i++) power += (bins[i] / 255) ** 2;
-  const bass = Math.sqrt(power / (last - first + 1));
-  envelope += (bass - envelope) * 0.15;
-  beat = Math.max(beat * 0.87, Math.max(0, bass - previousBass - 0.03) * 2.5);
-  previousBass = bass;
-  const amount = Number(strength.value) * Math.min(1, envelope * 0.5 + beat);
-  motion.hidden = amount < 0.015 || reducedMotion.matches || !frame.naturalWidth;
+  if (audio.paused) return;
+  const position = audio.currentTime * samplesPerSecond;
+  const index = Math.floor(position);
+  const current = trackMotion?.[index] || 0;
+  const next = trackMotion?.[index + 1] || 0;
+  const target = current + (next - current) * (position - index);
+  displacement += (target - displacement) * 0.36;
+  const amount = Number(strength.value) * displacement;
+  motion.hidden = amount < 0.012 || !frame.naturalWidth;
   if (!motion.hidden) {
     mask ||= makeMask();
     paint.clearRect(0, 0, motion.width, motion.height);
-    paint.drawImage(frame, 2.5 * amount, -5 * amount);
+    paint.drawImage(frame, 10 * amount, -16 * amount);
     paint.globalCompositeOperation = 'destination-in';
     paint.drawImage(mask, 0, 0);
     paint.globalCompositeOperation = 'source-over';
   }
   animation = requestAnimationFrame(renderMotion);
-}
-
-function startAudioContext() {
-  const AudioEngine = window.AudioContext || window.webkitAudioContext;
-  if (!AudioEngine) return;
-  if (!context) {
-    context = new AudioEngine();
-    analyser = context.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0.45;
-    context.createMediaElementSource(audio).connect(analyser);
-    analyser.connect(context.destination);
-    bins = new Uint8Array(analyser.frequencyBinCount);
-  }
-  context.resume().catch(() => {
-    statusMessage.textContent = '音声を開始できませんでした。もう一度再生を押してください。';
-  });
 }
 
 function syncVideo() {
@@ -127,10 +165,12 @@ byId('audio-file').addEventListener('change', (event) => {
   audio.pause();
   if (audioURL) URL.revokeObjectURL(audioURL);
   audioURL = URL.createObjectURL(file);
+  trackMotion = undefined;
   audio.src = audioURL;
   play.disabled = false;
   updateTime();
-  statusMessage.textContent = '曲を読み込みました。再生を押してください。';
+  statusMessage.textContent = '曲の低音を解析中です。再生できます。';
+  prepareMotion(file, audioURL);
 });
 
 byId('video-file').addEventListener('change', (event) => {
@@ -149,11 +189,6 @@ play.addEventListener('click', () => {
   if (!audio.paused) {
     audio.pause();
     return;
-  }
-  try {
-    startAudioContext();
-  } catch {
-    statusMessage.textContent = '音楽への反応を開始できませんでした。';
   }
   syncVideo();
   audio.play().catch((error) => {
@@ -178,7 +213,7 @@ function pauseVisuals() {
   video.pause();
   cancelAnimationFrame(animation);
   motion.hidden = true;
-  previousBass = envelope = beat = 0;
+  displacement = 0;
 }
 
 audio.addEventListener('waiting', pauseVisuals);

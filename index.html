@@ -7,7 +7,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src blob:; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
   <title>Vanilla Live Frame</title>
   <link rel="stylesheet" href="style.css">
-  <script src="player.js" defer></script>
+  <script src="player.js?v=2" defer></script>
 </head>
 <body>
   <main>
@@ -26,7 +26,7 @@
       <output id="time">0:00 / 0:00</output>
       <button id="full" type="button">全画面</button>
     </div>
-    <label class="strength">揺れの強さ <input id="strength" type="range" min="0" max="1" step="0.05" value="0.4"></label>
+    <label class="strength">揺れの強さ <input id="strength" type="range" min="0" max="1" step="0.05" value="0.7"></label>
     <p id="status" role="status">曲を選んで再生してください。</p>
     <p class="note">動画は消音して曲と一緒に再生します。選んだファイルは端末内で処理します。動画の書き出しは未実装です。</p>
     <noscript>再生にはJavaScriptを有効にしてください。</noscript>
