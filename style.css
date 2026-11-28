@@ -4,8 +4,7 @@ main { max-width: 980px; margin-inline: auto; }
 h1 { font-size: clamp(1.4rem, 5vw, 2rem); margin: 0 0 16px; }
 #stage { position: relative; aspect-ratio: 1672 / 941; background: #090909; border-radius: 8px; overflow: hidden; }
 #stage img, #stage canvas { position: absolute; inset: 0 auto 0 0; height: 100%; pointer-events: none; }
-#stage img { width: 100%; }
-#stage canvas { width: 29.9043%; }
+#stage img, #stage canvas { width: 100%; }
 #video { position: absolute; left: 23.7%; top: 7%; width: 66%; height: 85%; object-fit: contain; }
 label { display: block; margin: 14px 0; }
 label input[type="file"] { display: block; max-width: 100%; margin-top: 4px; }

@@ -17,25 +17,31 @@ let audioURL;
 let videoURL;
 let animation;
 let displacement = 0;
+let previousFrameTime;
 if (reducedMotion.matches) strength.value = '0.3';
 
-// Coordinates in the 850 px reference view. The inset leaves the silhouette,
-// speaker cabinets, cables and floor untouched even at maximum displacement.
+// The artwork remains the base layer. These inset outlines keep the
+// deformation off the surrounding frame and anchor both soles to the floor.
+const scale = 1672 / 850;
 const character = [
   [94, 38], [118, 29], [144, 36], [160, 54], [160, 78], [146, 101],
   [164, 117], [174, 139], [188, 145], [192, 169], [202, 190], [211, 217],
-  [208, 248], [212, 272], [199, 293], [187, 310], [171, 309], [153, 291],
-  [114, 286], [98, 305], [83, 303], [79, 278], [65, 267], [49, 257],
+  [208, 248], [212, 272], [199, 293], [187, 310], [174, 321], [176, 346],
+  [190, 377], [198, 394], [213, 399], [219, 420], [234, 433], [244, 450],
+  [244, 458], [204, 457], [192, 444], [188, 423], [183, 405], [174, 390],
+  [162, 365], [150, 344], [143, 323], [130, 306], [116, 309], [112, 335],
+  [106, 358], [104, 384], [112, 404], [115, 427], [125, 449], [124, 460],
+  [81, 460], [77, 447], [82, 425], [88, 406], [85, 386], [87, 356],
+  [91, 334], [86, 310], [79, 278], [65, 267], [49, 257],
   [52, 243], [61, 229], [67, 210], [73, 176], [87, 148], [97, 133],
   [107, 116], [103, 98], [91, 84], [83, 68], [88, 50]
 ];
 
 function makeMask() {
   const mask = document.createElement('canvas');
-  mask.width = motion.width;
+  mask.width = 500;
   mask.height = motion.height;
   const pen = mask.getContext('2d');
-  const scale = 1672 / 850;
   pen.beginPath();
   for (const [x, y] of character) pen.lineTo(x * scale, y * scale);
   pen.closePath();
@@ -52,7 +58,116 @@ function makeMask() {
   return mask;
 }
 
+let artwork;
+let artworkPaint;
 let mask;
+let conePaint;
+const coneSize = 256;
+const speakers = [
+  [43, 188, 24, 34, -0.28], [42, 359, 29, 46, 0.16],
+  [789, 209, 29, 36, 0.40], [765, 357, 33, 51, 0.32]
+];
+
+function prepareArtwork() {
+  artwork = document.createElement('canvas');
+  artwork.width = 500;
+  artwork.height = motion.height;
+  artworkPaint = artwork.getContext('2d');
+  mask = makeMask();
+  const cone = document.createElement('canvas');
+  cone.width = cone.height = coneSize;
+  conePaint = cone.getContext('2d');
+}
+
+function blinkAmount(time) {
+  const cycle = (time + 3) % 11.3;
+  const elapsed = cycle >= 8.4 ? cycle - 8.4 : cycle - 4.8;
+  if (elapsed < 0 || elapsed > 0.19) return 0;
+  return elapsed < 0.075 ? elapsed / 0.075 : (0.19 - elapsed) / 0.115;
+}
+
+function drawEyelid(pen, x, y, width, height, tilt, closure) {
+  if (closure === 0) return;
+  pen.save();
+  pen.translate(x, y);
+  pen.rotate(tilt);
+  pen.beginPath();
+  pen.ellipse(0, 0, width, height, 0, 0, 2 * Math.PI);
+  pen.clip();
+  const lid = pen.createLinearGradient(0, -height, 0, height);
+  lid.addColorStop(0, '#ad6059');
+  lid.addColorStop(0.65, '#f5a491');
+  lid.addColorStop(1, '#f9ab98');
+  const edge = -height + 1.58 * height * closure;
+  pen.beginPath();
+  pen.moveTo(-width - 1, -height - 1);
+  pen.lineTo(width + 1, -height - 1);
+  pen.lineTo(width, edge - 2);
+  pen.quadraticCurveTo(0, edge + height * 0.68, -width, edge - 2);
+  pen.closePath();
+  pen.fillStyle = lid;
+  pen.fill();
+  pen.beginPath();
+  pen.moveTo(-width, edge - 2);
+  pen.quadraticCurveTo(0, edge + height * 0.68, width, edge - 2);
+  pen.strokeStyle = '#382323';
+  pen.lineWidth = 1.5;
+  pen.stroke();
+  pen.restore();
+}
+
+function drawCharacter(time, amount, blink) {
+  artworkPaint.clearRect(0, 0, artwork.width, artwork.height);
+  artworkPaint.drawImage(frame, 0, 0);
+  drawEyelid(artworkPaint, 258, 127, 20, 11, 0.22, blink);
+  drawEyelid(artworkPaint, 306, 150, 9, 10, 0.36, blink);
+  const lean = Math.sin(time * 2.45) * amount;
+  const ground = 920;
+  for (let row = 0; row < ground; row += 6) {
+    const height = Math.min(6, ground - row);
+    const reach = 1 - row / ground;
+    const knee = Math.exp(-((row - 710) ** 2) / 22000);
+    const shift = lean * (19 * reach + 12 * knee);
+    const drop = amount * (14 * reach + 3 * knee);
+    paint.drawImage(artwork, 0, row, artwork.width, height,
+      shift, row + drop, artwork.width, height + 1);
+  }
+  paint.globalCompositeOperation = 'destination-in';
+  paint.drawImage(mask, 0, 0);
+  paint.globalCompositeOperation = 'source-over';
+}
+
+function drawSpeaker(cx, cy, width, height, rotation, amount) {
+  const x = cx * scale;
+  const y = cy * scale;
+  const w = width * scale;
+  const h = height * scale;
+  const center = coneSize / 2;
+  const expansion = 1 + amount * 0.16;
+  conePaint.clearRect(0, 0, coneSize, coneSize);
+  conePaint.save();
+  conePaint.translate(center, center);
+  conePaint.scale(expansion, expansion);
+  conePaint.drawImage(frame, -x, -y);
+  conePaint.restore();
+  conePaint.save();
+  conePaint.translate(center, center);
+  conePaint.rotate(rotation);
+  conePaint.scale(w, h);
+  const fade = conePaint.createRadialGradient(0, 0, 0.52, 0, 0, 1);
+  fade.addColorStop(0, '#fff');
+  fade.addColorStop(0.7, '#fff');
+  fade.addColorStop(1, 'transparent');
+  conePaint.globalCompositeOperation = 'destination-in';
+  conePaint.fillStyle = fade;
+  conePaint.fillRect(-8, -8, 16, 16);
+  conePaint.globalCompositeOperation = 'source-atop';
+  conePaint.fillStyle = 'rgba(255, 212, 99, ' + amount * 0.12 + ')';
+  conePaint.fillRect(-8, -8, 16, 16);
+  conePaint.restore();
+  paint.drawImage(conePaint.canvas, x - center, y - center);
+}
+
 const samplesPerSecond = 50;
 
 function measureBass(buffer) {
@@ -112,21 +227,27 @@ async function prepareMotion(file, url) {
 
 function renderMotion() {
   if (audio.paused) return;
-  const position = audio.currentTime * samplesPerSecond;
+  const time = audio.currentTime;
+  const position = time * samplesPerSecond;
   const index = Math.floor(position);
   const current = trackMotion?.[index] || 0;
   const next = trackMotion?.[index + 1] || 0;
   const target = current + (next - current) * (position - index);
-  displacement += (target - displacement) * 0.36;
-  const amount = Number(strength.value) * displacement;
-  motion.hidden = amount < 0.012 || !frame.naturalWidth;
+  const elapsed = Math.max(0, time - (previousFrameTime ?? time - 0.016));
+  previousFrameTime = time;
+  displacement += (target - displacement) * (1 - Math.exp(-Math.max(0.008, elapsed) * 17));
+  const gain = Number(strength.value);
+  const amount = gain * displacement;
+  const pulse = gain * target;
+  const blink = gain > 0 ? blinkAmount(time) : 0;
+  motion.hidden = (amount < 0.012 && pulse < 0.012 && blink === 0) || !frame.naturalWidth;
   if (!motion.hidden) {
-    mask ||= makeMask();
+    if (!artwork) prepareArtwork();
     paint.clearRect(0, 0, motion.width, motion.height);
-    paint.drawImage(frame, 10 * amount, -16 * amount);
-    paint.globalCompositeOperation = 'destination-in';
-    paint.drawImage(mask, 0, 0);
-    paint.globalCompositeOperation = 'source-over';
+    if (amount >= 0.012 || blink > 0) drawCharacter(time, amount, blink);
+    if (pulse >= 0.012) {
+      for (const [x, y, w, h, angle] of speakers) drawSpeaker(x, y, w, h, angle, pulse);
+    }
   }
   animation = requestAnimationFrame(renderMotion);
 }
@@ -214,6 +335,7 @@ function pauseVisuals() {
   cancelAnimationFrame(animation);
   motion.hidden = true;
   displacement = 0;
+  previousFrameTime = undefined;
 }
 
 audio.addEventListener('waiting', pauseVisuals);

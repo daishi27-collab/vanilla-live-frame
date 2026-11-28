@@ -6,8 +6,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; media-src blob:; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
   <title>Vanilla Live Frame</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="player.js?v=2" defer></script>
+  <link rel="stylesheet" href="style.css?v=3">
+  <script src="player.js?v=3" defer></script>
 </head>
 <body>
   <main>
@@ -15,7 +15,7 @@
     <div id="stage">
       <video id="video" muted playsinline loop hidden></video>
       <img id="frame" src="frame.png" width="1672" height="941" alt="ヘッドホンの女子と左右のスピーカー">
-      <canvas id="motion" width="500" height="941" aria-hidden="true" hidden></canvas>
+      <canvas id="motion" width="1672" height="941" aria-hidden="true" hidden></canvas>
     </div>
     <label>曲（WAV / MP3）<input id="audio-file" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg"></label>
     <label>ライブ動画（任意）<input id="video-file" type="file" accept="video/*,.mp4,.mov,.m4v"></label>
